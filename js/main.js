@@ -184,13 +184,13 @@ const ERRS = {
   silent: '말소리가 들리지 않았어요. 버튼을 누르고 바로 말해보세요.', service: '이 브라우저에서는 말을 글자로 바꾸지 못했어요.' };
 function talkOne(id, idx) {
   const g = talkGroups().find(x => x.id === id), it = g?.items[idx]; if (!it) return go('#/talk');
-  const cells = moras(it.src); let res = null, err = '', url = '', live = null, on = false, last = '', playing = false, gone = false, audio;
+  const cells = moras(it.src); let res = null, err = '', url = '', live = null, on = false, last = '', playing = false, note = '', gone = false, audio;
   const quiet = () => { hush(); if (audio) { audio.onended = null; audio.pause(); audio = null; } playing = false; };
   const big = a => `<b lang="ja" class="${[...a].length > 1 ? 'two' : ''}`;
   const paint = () => {
     const self = err && url, recOnly = !canHear;
     const fb = live ? (!on ? '마이크를 켜고 있어요. 잠깐만 기다려주세요.' : last === 'record' ? '녹음하고 있어요. 다 말하면 ‘녹음 끝내기’를 누르세요.' : '듣고 있어요. 일본어로 말해보세요.')
-      : last === 'record' && url ? '녹음했어요. 기준과 번갈아 들어보세요.' : res ? advice(res) : err ? ERRS[err] + (self ? ' 녹음과 기준을 비교해 듣고 직접 골라주세요.' : '')
+      : last === 'record' && url ? (note === 'gap' ? '녹음이 중간에 끊겼어요. 다시 녹음해 주세요.' : note === 'quiet' ? '작게 녹음돼서 소리를 키웠어요. 휴대폰을 입에 조금 더 가까이 대보세요.' : '녹음했어요. 기준과 번갈아 들어보세요.') : res ? advice(res) : err ? ERRS[err] + (self ? ' 녹음과 기준을 비교해 듣고 직접 골라주세요.' : '')
       : url ? '녹음했어요. 기준과 비교해 들어보세요.' : recOnly ? '이 브라우저에서는 녹음해서 직접 비교할 수 있어요.' : s().micNote ? '기준을 듣고 따라 말해보세요.' : '기준을 듣고 따라 말해보세요. 말한 소리는 브라우저가 구글 같은 음성 서비스로 보내 글자로 바꿔요.';
     draw(`<div class="page say">${top(`${g.name} ${idx + 1} / ${g.items.length}`, 'talk')}<h1>${esc(it.ko)}</h1>${it.tag ? `<p class="tagline">${it.tag === '듣기용' ? '듣기용이에요. 실제로 말하면 무례하게 들려요.' : '친구끼리만 쓰는 말이에요.'}</p>` : ''}
     <div class="board"><div class="lb"><span>이렇게 말해요</span><button class="txt" data-a="slow">천천히 듣기</button></div><div class="mora">${cells.map(c => `<div>${big(c.a)}">${esc(c.a)}</b><span>${c.k}</span></div>`).join('')}</div><div class="band"></div>
@@ -205,7 +205,7 @@ function talkOne(id, idx) {
     if (live) return; quiet(); if (url) URL.revokeObjectURL(url); url = ''; if (mode === 'hear') res = null; err = ''; last = mode; on = false;
     live = listen(mode, () => { if (!gone && live) { on = true; paint(); } }); s().micNote = true; store.save(); paint();
     const r = await live.done; if (gone) { if (r.url) URL.revokeObjectURL(r.url); return; }
-    live = null; url = r.url; err = r.error;
+    live = null; url = r.url; err = r.error; note = r.note;
     if (r.alts.length) { res = r.alts.map(t => compareSpeech(it, t)).sort((a, b) => b.score - a.score)[0]; s().talk[it.id] = Math.max(s().talk[it.id] || 0, res.score); store.save(); }
     paint();
   };

@@ -29,12 +29,12 @@ async function record(ctx, stream, ready) {
     if (ctx.state !== 'running') await ctx.resume();
     await ctx.audioWorklet.addModule(new URL('./rec-worklet.js', import.meta.url));
     const src = ctx.createMediaStreamSource(stream), node = new AudioWorkletNode(ctx, 'rec', { numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit' });
-    const chunks = []; let t0 = 0, t1 = 0;
+    const chunks = []; let begun = false;
     // 마이크가 켜진 직후의 빈 소리는 버리고, 소리가 들어오기 시작하면 녹음으로 친다
-    node.port.onmessage = e => { if (!t0 && e.data.every(v => v === 0)) return; t1 = performance.now(); if (!t0) { t0 = t1; ready(); } chunks.push(e.data); };
+    node.port.onmessage = e => { if (!begun && e.data.every(v => v === 0)) return; if (!begun) { begun = true; ready(); } chunks.push(e.data); };
     src.connect(node); setTimeout(ready, 1200);
     return async () => { await wait(60); node.port.onmessage = null; src.disconnect(); if (!chunks.length) return { url: '', note: 'silent' };
-      const { pcm, note } = tidy(chunks, ctx.sampleRate, (t1 - t0) / 1000 + chunks[0].length / ctx.sampleRate); return { url: note === 'silent' ? '' : URL.createObjectURL(wav(pcm, ctx.sampleRate)), note }; };
+      const { pcm, note } = tidy(chunks, ctx.sampleRate); return { url: note === 'silent' ? '' : URL.createObjectURL(wav(pcm, ctx.sampleRate)), note }; };
   } catch {}
   const rec = new MediaRecorder(stream, { audioBitsPerSecond: 128000 }), chunks = [], end = new Promise(r => { rec.onstop = r; });
   rec.ondataavailable = e => e.data.size && chunks.push(e.data); rec.start(); ready();

@@ -21,14 +21,15 @@ export const canHear = !!SR;
 export const recordsTogether = !ANDROID;
 const ERR = { 'not-allowed': 'mic', 'service-not-allowed': 'service', 'audio-capture': 'nomic', network: 'service', 'language-not-supported': 'service', 'no-speech': 'silent', aborted: 'silent' };
 
-/** 말하기 한 번. mode: 'hear'(알아듣기, 되면 녹음도) | 'record'(녹음만). stop()으로 끝낸다. */
-export function listen(mode) {
-  hush(); let rec, stream, sr, stopped = false, timer; const chunks = [];
+/** 말하기 한 번. mode: 'hear'(알아듣기, 되면 녹음도) | 'record'(녹음만). stop()으로 끝낸다. onReady: 마이크가 실제로 켜진 순간 */
+export function listen(mode, onReady = () => {}) {
+  hush(); let rec, stream, sr, stopped = false, timer, up = false; const chunks = [];
+  const ready = () => { if (!up && !stopped) { up = true; onReady(); } };
   const wantRec = mode === 'record' || !canHear || recordsTogether, wantHear = mode === 'hear' && canHear;
   const done = (async () => {
     const out = { alts: [], url: '', error: '' };
     if (wantRec) try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } });
       if (stopped) { stream.getTracks().forEach(t => t.stop()); return { ...out, error: 'silent' }; }
       rec = new MediaRecorder(stream); rec.ondataavailable = e => e.data.size && chunks.push(e.data);
     } catch (e) { out.error = e?.name === 'NotFoundError' ? 'nomic' : 'mic'; if (!wantHear || out.error === 'mic') return out; }
@@ -36,13 +37,14 @@ export function listen(mode) {
     if (wantHear && !stopped) {
       out.error = await new Promise(res => {
         sr = new SR(); sr.lang = 'ja-JP'; sr.maxAlternatives = 5; sr.interimResults = false; let err = '';
+        sr.onaudiostart = ready; sr.onstart = () => setTimeout(ready, 800);
         sr.onresult = e => { out.alts = [...e.results[0]].map(a => a.transcript); };
         sr.onerror = e => { err = ERR[e.error] || 'service'; };
         sr.onend = () => res(out.alts.length ? '' : err || 'silent');
         timer = setTimeout(() => sr.stop(), 12000);
         try { sr.start(); } catch { res('service'); }
       });
-    } else if (!stopped) await new Promise(r => { sr = { stop: r }; timer = setTimeout(r, 12000); });
+    } else if (!stopped) { ready(); await new Promise(r => { sr = { stop: () => setTimeout(r, 250) }; timer = setTimeout(r, 12000); }); } // 끝소리가 잘리지 않게 조금 더 녹음
     clearTimeout(timer);
     if (rec) { if (rec.state !== 'inactive') rec.stop(); await recEnd; if (chunks.length) out.url = URL.createObjectURL(new Blob(chunks, { type: rec.mimeType })); }
     stream?.getTracks().forEach(t => t.stop());

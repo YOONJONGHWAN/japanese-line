@@ -184,31 +184,36 @@ const ERRS = {
   silent: '말소리가 들리지 않았어요. 버튼을 누르고 바로 말해보세요.', service: '이 브라우저에서는 말을 글자로 바꾸지 못했어요.' };
 function talkOne(id, idx) {
   const g = talkGroups().find(x => x.id === id), it = g?.items[idx]; if (!it) return go('#/talk');
-  const cells = moras(it.src); let res = null, err = '', url = '', live = null, gone = false, audio;
+  const cells = moras(it.src); let res = null, err = '', url = '', live = null, on = false, last = '', playing = false, gone = false, audio;
+  const quiet = () => { hush(); if (audio) { audio.onended = null; audio.pause(); audio = null; } playing = false; };
   const big = a => `<b lang="ja" class="${[...a].length > 1 ? 'two' : ''}`;
   const paint = () => {
     const self = err && url, recOnly = !canHear;
-    const fb = live ? '듣고 있어요. 일본어로 말해보세요.' : res ? advice(res) : err ? ERRS[err] + (self ? ' 녹음과 기준을 비교해 듣고 직접 골라주세요.' : '')
+    const fb = live ? (!on ? '마이크를 켜고 있어요. 잠깐만 기다려주세요.' : last === 'record' ? '녹음하고 있어요. 다 말하면 ‘녹음 끝내기’를 누르세요.' : '듣고 있어요. 일본어로 말해보세요.')
+      : last === 'record' && url ? '녹음했어요. 기준과 번갈아 들어보세요.' : res ? advice(res) : err ? ERRS[err] + (self ? ' 녹음과 기준을 비교해 듣고 직접 골라주세요.' : '')
       : url ? '녹음했어요. 기준과 비교해 들어보세요.' : recOnly ? '이 브라우저에서는 녹음해서 직접 비교할 수 있어요.' : s().micNote ? '기준을 듣고 따라 말해보세요.' : '기준을 듣고 따라 말해보세요. 말한 소리는 브라우저가 구글 같은 음성 서비스로 보내 글자로 바꿔요.';
     draw(`<div class="page say">${top(`${g.name} ${idx + 1} / ${g.items.length}`, 'talk')}<h1>${esc(it.ko)}</h1>${it.tag ? `<p class="tagline">${it.tag === '듣기용' ? '듣기용이에요. 실제로 말하면 무례하게 들려요.' : '친구끼리만 쓰는 말이에요.'}</p>` : ''}
     <div class="board"><div class="lb"><span>이렇게 말해요</span><button class="txt" data-a="slow">천천히 듣기</button></div><div class="mora">${cells.map(c => `<div>${big(c.a)}">${esc(c.a)}</b><span>${c.k}</span></div>`).join('')}</div><div class="band"></div>
     <div class="lb"><span>${res ? `내 말은 이렇게 들렸어요` : '내 말은 여기에 나와요'}</span><span>${res ? res.score + '% 일치' : ''}</span></div><div class="mora">${res ? res.cells.map(c => `${big(c.b)} ${c.ok ? '' : 'no'}">${esc(c.b) || '&nbsp;'}</b>`).join('') : cells.map(() => '<b class="idle">・</b>').join('')}</div></div>
     <p class="fb ${err && !url ? 'bad' : ''}" aria-live="polite">${esc(fb)}</p>
     ${(self || (recOnly && url)) && !live ? '<div class="links"><button class="txt" data-a="good">비슷하게 말했어요</button><button class="txt" data-a="rec">다시 녹음하기</button></div>' : ''}
-    <div style="margin-top:auto"><div class="links">${idx ? '<button class="txt" data-a="prev">이전</button>' : '<span></span>'}${!live && canHear && !recordsTogether ? '<button class="txt" data-a="rec">녹음해서 비교하기</button>' : ''}<button class="txt" data-a="next">${idx + 1 < g.items.length ? '다음 표현' : '목록으로'}</button></div>
-    <div class="two-btn"><button data-a="base" ${live ? 'disabled' : ''}>기준 듣기</button><button data-a="mine" ${url && !live ? '' : 'disabled'}>내 녹음 듣기</button></div></div>
-    <div class="dock" style="margin-top:0"><button class="cta ${live ? 'live' : ''}" data-a="${live ? 'stop' : 'talk'}">${live ? '말하기 끝내기' : res || err || url ? '다시 말하기' : '말하기'}</button></div></div>`, A);
+    <div style="margin-top:auto"><div class="links">${idx ? '<button class="txt" data-a="prev">이전</button>' : '<span></span>'}${!live && url && canHear && !recordsTogether ? '<button class="txt" data-a="rec">다시 녹음하기</button>' : ''}<button class="txt" data-a="next">${idx + 1 < g.items.length ? '다음 표현' : '목록으로'}</button></div>
+    <div class="two-btn"><button data-a="base" ${live ? 'disabled' : ''}>기준 듣기</button>${!url && canHear && !recordsTogether ? `<button data-a="rec" ${live ? 'disabled' : ''}>내 목소리 녹음</button>` : `<button data-a="mine" ${url && !live ? '' : 'disabled'}>${playing ? '멈추기' : '내 녹음 듣기'}</button>`}</div></div>
+    <div class="dock" style="margin-top:0"><button class="cta ${live ? 'live' : ''}" data-a="${live ? 'stop' : 'talk'}">${live ? (!on ? '마이크 켜는 중' : last === 'record' ? '녹음 끝내기' : '말하기 끝내기') : res || (err && last === 'hear') ? '다시 말하기' : '말하기'}</button></div></div>`, A);
   };
   const run = async mode => {
-    if (live) return; audio?.pause(); if (url) URL.revokeObjectURL(url); url = ''; res = null; err = ''; live = listen(mode); s().micNote = true; store.save(); paint();
+    if (live) return; quiet(); if (url) URL.revokeObjectURL(url); url = ''; if (mode === 'hear') res = null; err = ''; last = mode; on = false;
+    live = listen(mode, () => { if (!gone && live) { on = true; paint(); } }); s().micNote = true; store.save(); paint();
     const r = await live.done; if (gone) { if (r.url) URL.revokeObjectURL(r.url); return; }
     live = null; url = r.url; err = r.error;
     if (r.alts.length) { res = r.alts.map(t => compareSpeech(it, t)).sort((a, b) => b.score - a.score)[0]; s().talk[it.id] = Math.max(s().talk[it.id] || 0, res.score); store.save(); }
     paint();
   };
-  const A = { base: () => speak(it.text), slow: () => speak(it.text, .55), mine: () => { hush(); audio = new Audio(url); audio.play().catch(() => toast('녹음을 재생하지 못했어요.')); }, talk: () => run('hear'), rec: () => run('record'), stop: () => live?.stop(),
+  const A = { base: () => { const p = playing; quiet(); if (p) paint(); speak(it.text); }, slow: () => { const p = playing; quiet(); if (p) paint(); speak(it.text, .55); },
+    mine: () => { if (playing) { quiet(); return paint(); } quiet(); const a = audio = new Audio(url); playing = true; paint();
+      a.onended = () => { playing = false; if (!gone) paint(); }; a.play().catch(() => { if (audio !== a || gone) return; quiet(); paint(); toast('녹음을 재생하지 못했어요. 다시 녹음해 주세요.'); }); }, talk: () => run('hear'), rec: () => run('record'), stop: () => live?.stop(),
     good: () => { s().talk[it.id] = Math.max(s().talk[it.id] || 0, PASS); store.save(); A.next(); }, prev: () => go(`#/talk/${id}/${idx - 1}`), next: () => go(idx + 1 < g.items.length ? `#/talk/${id}/${idx + 1}` : `#/talk/${id}`) };
-  leave = () => { gone = true; live?.stop(); audio?.pause(); if (url) URL.revokeObjectURL(url); };
+  leave = () => { gone = true; live?.stop(); quiet(); if (url) URL.revokeObjectURL(url); };
   paint();
 }
 
